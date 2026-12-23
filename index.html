@@ -315,3 +315,268 @@
   </script>
 </body>
 </html>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
+    onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'"></script>
+  <script>
+  (() => {
+    const toast = (m) => {
+      const t = document.getElementById('toast');
+      if (!t) return;
+      t.textContent = m; t.classList.add('show');
+      clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2500);
+    };
+
+    const normMmDd = (v) => {
+      const m = String(v || '').trim().match(/^(\d{1,2})-(\d{1,2})$/);
+      if (!m) return '05-15';
+      const mm = Math.min(12, Math.max(1, Number(m[1])));
+      const dd = Math.min(31, Math.max(1, Number(m[2])));
+      return `${String(mm).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;
+    };
+
+    const readState = () => {
+      const m = (location.hash || '').match(/#s=([A-Za-z0-9\-_]+)/);
+      if (!m) return null;
+      try {
+        let b = m[1].replace(/-/g,'+').replace(/_/g,'/'); while (b.length%4) b+='=';
+        const bin = atob(b), arr = new Uint8Array(bin.length);
+        for (let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+        return JSON.parse(new TextDecoder().decode(arr));
+      } catch { return null; }
+    };
+
+    const writeState = (st) => {
+      const { owner, ...safeState } = st || {};
+      safeState.bday = normMmDd(safeState.bday);
+      const bytes = new TextEncoder().encode(JSON.stringify(safeState));
+      let s=''; for (let i=0;i<bytes.length;i++) s+=String.fromCharCode(bytes[i]);
+      location.hash = '#s=' + btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    };
+
+    let state = readState() || {
+      bday: normMmDd(localStorage.getItem('bd_date') || '05-15'),
+      gifts: [
+        { id:'g1', de:'Invitado', para:'Festejado', titulo:'Felicidades', mensaje:'Que este año venga lleno de salud y logros.', box:'#e05a47', rib:'#f2c14e', aura:'#7be0ff' }
+      ]
+    };
+    delete state.owner;
+    state.bday = normMmDd(state.bday);
+
+    const nextBday = (mmdd) => {
+      const [mm, dd] = normMmDd(mmdd).split('-').map(Number);
+      const now = new Date();
+      let target = new Date(now.getFullYear(), mm - 1, dd, 0, 0, 0, 0);
+      const endOfTargetDay = new Date(target.getFullYear(), target.getMonth(), target.getDate() + 1);
+      if (now >= endOfTargetDay) {
+        target = new Date(now.getFullYear() + 1, mm - 1, dd, 0, 0, 0, 0);
+      }
+      return target;
+    };
+
+    const isUnlocked = () => {
+      const [mm, dd] = normMmDd(state.bday).split('-').map(Number);
+      const now = new Date();
+      const sameDayOrAfter = (now.getMonth() + 1 === mm && now.getDate() >= dd);
+      return sameDayOrAfter || now >= nextBday(state.bday);
+    };
+
+    const cdEl = document.getElementById('countdown');
+    const tickCd = () => {
+      if (!cdEl) return;
+      if (isUnlocked()) { cdEl.textContent = '¡Feliz cumpleaños! Regalos listos'; return; }
+      const diff = Math.max(0, nextBday(state.bday) - Date.now());
+      const s = Math.floor(diff/1000);
+      cdEl.textContent = `Regalos (${state.bday}) · ${Math.floor(s/86400)}d ${Math.floor((s%86400)/3600)}h ${Math.floor((s%3600)/60)}m ${s%60}s`;
+    };
+    tickCd(); setInterval(tickCd, 1000);
+
+    let renderer, scene, camera, giftMeshes = [], balloons = [], flames = [];
+    let has3D = false;
+
+    const init3D = () => {
+      if (!window.THREE) {
+        toast('No cargó Three.js; revisa tu conexión');
+        return;
+      }
+      try {
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x131d36);
+        camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 100);
+        camera.position.set(0, 3.6, 7.5); camera.lookAt(0, 1, 0);
+
+        renderer = new THREE.WebGLRenderer({ antialias:true, powerPreference:'default' });
+        renderer.setSize(innerWidth, innerHeight);
+        renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+        document.body.appendChild(renderer.domElement);
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.8));
+        const dir = new THREE.DirectionalLight(0xfff1d0, 1.15); dir.position.set(5, 9, 6); scene.add(dir);
+
+        const floor = new THREE.Mesh(new THREE.CylinderGeometry(7, 7.4, 0.4, 36), new THREE.MeshStandardMaterial({ color:0x22304d, roughness:.85 }));
+        floor.position.y = -0.2; scene.add(floor);
+
+        const cake = new THREE.Group();
+        cake.add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(1.4,1.5,0.8,28), new THREE.MeshStandardMaterial({color:0xf3d5b5})), {position:new THREE.Vector3(0,0.4,0)}));
+        cake.add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(1.0,1.05,0.65,28), new THREE.MeshStandardMaterial({color:0xffb5c2})), {position:new THREE.Vector3(0,1.12,0)}));
+        for (let i=0;i<5;i++){
+          const a = (i/5)*Math.PI*2, x = Math.cos(a)*0.55, z = Math.sin(a)*0.55;
+          cake.add(Object.assign(new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.45,10), new THREE.MeshStandardMaterial({color:0xfff7e6})), {position:new THREE.Vector3(x,1.65,z)}));
+          const fl = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8), new THREE.MeshBasicMaterial({color:0xffbe3b}));
+          fl.position.set(x,1.95,z); cake.add(fl); flames.push(fl);
+        }
+        scene.add(cake);
+
+        const bCols = [0xff595e,0xffca3a,0x8ac926,0x1982c4,0x6a4c93];
+        for (let i=0;i<10;i++){
+          const g = new THREE.Mesh(new THREE.SphereGeometry(0.32,14,14), new THREE.MeshStandardMaterial({color:bCols[i%bCols.length],roughness:.3}));
+          g.scale.set(1,1.22,1);
+          const a = (i/10)*Math.PI*2;
+          g.position.set(Math.cos(a)*3.8, 2.2+(i%3)*0.45, Math.sin(a)*3.2);
+          g.userData.baseY = g.position.y; g.userData.phase = i;
+          scene.add(g); balloons.push(g);
+        }
+
+        const giftGroup = new THREE.Group(); scene.add(giftGroup);
+        window.__rebuildGifts = () => {
+          giftMeshes.forEach(m => giftGroup.remove(m)); giftMeshes = [];
+          (state.gifts || []).forEach((g, idx) => {
+            const box = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.75,0.65,0.75), new THREE.MeshStandardMaterial({color:g.box||'#e05a47'}));
+            body.position.y = 0.32;
+            const rib = new THREE.Mesh(new THREE.BoxGeometry(0.8,0.14,0.8), new THREE.MeshStandardMaterial({color:g.rib||'#f2c14e'}));
+            rib.position.y = 0.36;
+            box.add(body, rib);
+            const angle = (idx / Math.max(1, state.gifts.length)) * Math.PI * 2;
+            box.position.set(Math.cos(angle)*2.7, 0, Math.sin(angle)*2.4);
+            box.userData.gift = g;
+            giftGroup.add(box); giftMeshes.push(box);
+          });
+        };
+        window.__rebuildGifts();
+        has3D = true;
+      } catch {
+        toast('WebGL no disponible en este navegador');
+      }
+    };
+    init3D();
+
+    const rebuildGifts = () => { if (window.__rebuildGifts) window.__rebuildGifts(); };
+
+    const mDate = document.getElementById('m-date');
+    const mGift = document.getElementById('m-gift');
+    let flowAfterDate = 'none'; // 'gift' cuando viene de "Crea el tuyo"
+
+    const openDateModal = (afterGift = false) => {
+      flowAfterDate = afterGift ? 'gift' : 'none';
+      document.getElementById('in-bday').value = state.bday || '05-15';
+      mDate.classList.add('show');
+    };
+
+    document.getElementById('btn-date').onclick = () => openDateModal(false);
+    document.getElementById('x-date').onclick = () => { flowAfterDate = 'none'; mDate.classList.remove('show'); };
+    document.getElementById('save-date').onclick = () => {
+      state.bday = normMmDd(document.getElementById('in-bday').value);
+      localStorage.setItem('bd_date', state.bday);
+      writeState(state);
+      mDate.classList.remove('show');
+      tickCd();
+      toast(`Fecha guardada: ${state.bday}`);
+      if (flowAfterDate === 'gift') {
+        flowAfterDate = 'none';
+        document.getElementById('g-from').value = '';
+        document.getElementById('g-to').value = '';
+        mGift.classList.add('show');
+      }
+    };
+
+    // Al tocar "Crea el tuyo", pide primero la fecha para que reloj y candado usen esa fecha
+    document.getElementById('btn-create').onclick = () => openDateModal(true);
+    document.getElementById('x-gift').onclick = () => mGift.classList.remove('show');
+    document.getElementById('save-gift').onclick = () => {
+      state.gifts.push({
+        id:'g'+Date.now(),
+        de:(document.getElementById('g-from').value||'Anónimo').trim(),
+        para:(document.getElementById('g-to').value||'Festejado').trim(),
+        titulo:(document.getElementById('g-title').value||'Regalo').trim(),
+        mensaje:(document.getElementById('g-msg').value||'¡Felicidades!').trim(),
+        box:document.getElementById('g-box').value,
+        rib:document.getElementById('g-rib').value,
+        aura:document.getElementById('g-aura').value
+      });
+      writeState(state); rebuildGifts(); mGift.classList.remove('show'); toast('Regalo agregado');
+    };
+    document.getElementById('new-party').onclick = () => {
+      localStorage.removeItem('bd_owner');
+      state = { bday:'05-15', gifts:[] };
+      writeState(state); rebuildGifts(); mGift.classList.remove('show'); tickCd();
+      openDateModal(true);
+    };
+
+    document.getElementById('btn-link').onclick = async () => {
+      writeState(state);
+      try { await navigator.clipboard.writeText(location.href); toast('Enlace copiado'); }
+      catch { toast('Copia el enlace de la barra'); }
+    };
+
+    let blown = false;
+    document.getElementById('btn-blow').onclick = () => {
+      blown = !blown;
+      flames.forEach(f => f.visible = !blown);
+      document.getElementById('btn-blow').textContent = blown ? 'Encender velas' : 'Soplar velas';
+      toast(blown ? '¡Pide un deseo!' : 'Velas encendidas');
+    };
+
+    let autoRot = true, camTarget = new THREE.Vector3(0,3.6,7.5);
+    document.getElementById('btn-auto').onclick = (e) => {
+      autoRot = !autoRot; e.target.textContent = `Auto: ${autoRot?'ON':'OFF'}`;
+    };
+    document.querySelectorAll('.dock button').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.dock button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      if (b.dataset.cam==='cake') camTarget.set(0,3.2,5.6);
+      if (b.dataset.cam==='gifts') camTarget.set(0,4.8,8.8);
+      if (b.dataset.cam==='party') camTarget.set(5.8,3.6,6.2);
+    });
+
+    const mOpen = document.getElementById('m-open');
+    document.getElementById('x-open').onclick = () => mOpen.classList.remove('show');
+    if (has3D) {
+      const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+      renderer.domElement.addEventListener('pointerdown', (e) => {
+        const r = renderer.domElement.getBoundingClientRect();
+        ptr.x = ((e.clientX-r.left)/r.width)*2-1; ptr.y = -((e.clientY-r.top)/r.height)*2+1;
+        ray.setFromCamera(ptr, camera);
+        const hit = ray.intersectObjects(giftMeshes, true)[0];
+        if (!hit) return;
+        let obj = hit.object; while (obj && !obj.userData.gift) obj = obj.parent;
+        if (!obj) return;
+        if (!isUnlocked()) { toast(`Regalos cerrados hasta el ${state.bday}`); return; }
+        const g = obj.userData.gift;
+        document.getElementById('o-title').textContent = g.titulo;
+        document.getElementById('o-meta').textContent = `De ${g.de} para ${g.para}`;
+        document.getElementById('o-msg').textContent = g.mensaje;
+        mOpen.classList.add('show');
+      });
+
+      let rotAngle = 0;
+      const anim = () => {
+        requestAnimationFrame(anim);
+        const t = performance.now()*0.002;
+        if (autoRot) rotAngle += 0.004;
+        const desired = camTarget.clone().applyAxisAngle(new THREE.Vector3(0,1,0), rotAngle);
+        camera.position.lerp(desired, 0.06);
+        camera.lookAt(0,1,0);
+        balloons.forEach(b => { b.position.y = b.userData.baseY + Math.sin(t + b.userData.phase)*0.22; });
+        flames.forEach((f,i) => { const s = 1 + Math.sin(t*5+i)*0.18; f.scale.set(s,s*1.2,s); });
+        renderer.render(scene, camera);
+      };
+      anim();
+      addEventListener('resize', () => {
+        camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+        renderer.setSize(innerWidth, innerHeight);
+      });
+    }
+  })();
+  </script>
+</body>
+</html>
