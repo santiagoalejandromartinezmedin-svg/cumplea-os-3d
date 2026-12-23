@@ -580,3 +580,417 @@
   </script>
 </body>
 </html>
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Cumpleaños 3D</title>
+  <style>
+    html,body{margin:0;height:100%;overflow:hidden;background:#0e1526;font-family:system-ui,-apple-system,sans-serif;color:#f7f2e7}
+    canvas{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:1;touch-action:none}
+    .topbar{position:fixed;top:10px;left:10px;right:10px;z-index:20;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;pointer-events:none}
+    .topbar>div{display:flex;gap:8px;flex-wrap:wrap;pointer-events:auto}
+    .pill{border:1px solid rgba(242,193,78,.5);background:rgba(16,24,43,.88);color:#f7f2e7;border-radius:999px;padding:7px 12px;font-size:12px;font-weight:600;cursor:pointer;backdrop-filter:blur(6px)}
+    .pill.gold{background:#f2c14e;color:#171105;border-color:#f2c14e}
+    .pill.mint{background:#6ee7b7;color:#062118;border-color:#6ee7b7}
+    .dock{position:fixed;left:50%;bottom:12px;transform:translateX(-50%);z-index:20;display:flex;gap:8px;flex-wrap:wrap;justify-content:center;width:calc(100% - 20px);max-width:520px}
+    .dock button{flex:1 1 auto;border:1px solid rgba(255,255,255,.16);background:rgba(16,24,43,.9);color:#f7f2e7;border-radius:999px;padding:9px 12px;font-size:12px;font-weight:600;cursor:pointer}
+    .dock button.active{background:#f2c14e;color:#171105;border-color:#f2c14e}
+    #countdown{position:fixed;left:50%;bottom:66px;transform:translateX(-50%);z-index:20;padding:6px 12px;border-radius:999px;font-size:12px;font-weight:600;background:rgba(12,18,32,.92);border:1px solid rgba(242,193,78,.5);white-space:nowrap;pointer-events:none}
+    #toast{position:fixed;left:50%;bottom:112px;transform:translateX(-50%) translateY(12px);opacity:0;transition:.2s;z-index:30;padding:8px 14px;border-radius:12px;background:#1d2740;border:1px solid rgba(242,193,78,.55);font-size:12px;pointer-events:none}
+    #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+    .modal{display:none;position:fixed;inset:0;z-index:50;background:rgba(5,9,17,.86);align-items:center;justify-content:center;padding:14px}
+    .modal.show{display:flex}
+    .card{width:100%;max-width:400px;background:#12192b;border:1px solid rgba(242,193,78,.55);border-radius:16px;padding:16px}
+    .card input,.card textarea,.card select{width:100%;box-sizing:border-box;margin-top:4px;padding:8px;border-radius:8px;border:1px solid #394666;background:#0b101c;color:#fff}
+    .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    .row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+    .btn{margin-top:10px;width:100%;padding:10px;border:none;border-radius:10px;background:#f2c14e;color:#171105;font-weight:700;cursor:pointer}
+    .btn.ghost{background:transparent;color:#f2c14e;border:1px solid #f2c14e}
+  </style>
+</head>
+<body translate="no">
+  <canvas id="c3d"></canvas>
+
+  <div class="topbar">
+    <div>
+      <button id="btn-auto" class="pill" type="button">Auto: ON</button>
+      <button id="btn-blow" class="pill" type="button">Soplar velas</button>
+    </div>
+    <div>
+      <button id="btn-create" class="pill gold" type="button">＋ Crea el tuyo</button>
+      <button id="btn-gift" class="pill mint" type="button">＋ Regalo</button>
+      <button id="btn-link" class="pill" type="button">Link</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+  <div id="countdown"></div>
+
+  <div class="dock">
+    <button class="active" data-cam="cake">Pastel</button>
+    <button data-cam="gifts">Regalos</button>
+    <button data-cam="party">Globos</button>
+  </div>
+
+  <!-- Modal: Crear pastel + fecha -->
+  <div id="m-cake" class="modal">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="color:#f2c14e">Crea tu pastel y fecha</strong>
+        <button id="x-cake" type="button" style="border:none;background:#26314d;color:#fff;border-radius:8px;width:28px;height:28px">✕</button>
+      </div>
+      <label style="display:block;font-size:12px;margin-top:10px">Fecha de cumpleaños (MM-DD)
+        <input id="in-bday" placeholder="05-15" value="05-15">
+      </label>
+      <div class="row3" style="margin-top:8px">
+        <label style="font-size:12px">Base<input id="c-base" type="color" value="#f3d5b5" style="height:34px;padding:0"></label>
+        <label style="font-size:12px">Betún<input id="c-icing" type="color" value="#ffb5c2" style="height:34px;padding:0"></label>
+        <label style="font-size:12px">Velas<input id="c-flame" type="color" value="#ffbe3b" style="height:34px;padding:0"></label>
+      </div>
+      <button id="save-cake" class="btn" type="button">Crear pastel y guardar fecha</button>
+      <button id="new-party" class="btn ghost" type="button">Reiniciar fiesta (nuevo enlace)</button>
+    </div>
+  </div>
+
+  <!-- Modal: Dejar regalo -->
+  <div id="m-gift" class="modal">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong style="color:#6ee7b7">Deja tu regalo</strong>
+        <button id="x-gift" type="button" style="border:none;background:#26314d;color:#fff;border-radius:8px;width:28px;height:28px">✕</button>
+      </div>
+      <div class="row2" style="margin-top:8px">
+        <label style="font-size:12px">De<input id="g-from" placeholder="Anónimo"></label>
+        <label style="font-size:12px">Para<input id="g-to" placeholder="Festejado"></label>
+      </div>
+      <label style="display:block;font-size:12px;margin-top:8px">Título<input id="g-title" placeholder="Ej. Un gran año"></label>
+      <label style="display:block;font-size:12px;margin-top:8px">Mensaje<textarea id="g-msg" rows="3" placeholder="Tu dedicatoria..."></textarea></label>
+      <div class="row3" style="margin-top:8px">
+        <label style="font-size:12px">Caja<input id="g-box" type="color" value="#e05a47" style="height:34px;padding:0"></label>
+        <label style="font-size:12px">Listón<input id="g-rib" type="color" value="#f2c14e" style="height:34px;padding:0"></label>
+        <label style="font-size:12px">Aura<input id="g-aura" type="color" value="#7be0ff" style="height:34px;padding:0"></label>
+      </div>
+      <button id="save-gift" class="btn" type="button">Colocar regalo en la mesa</button>
+    </div>
+  </div>
+
+  <!-- Modal: Abrir regalo -->
+  <div id="m-open" class="modal">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong id="o-title" style="color:#f2c14e">Regalo</strong>
+        <button id="x-open" type="button" style="border:none;background:#26314d;color:#fff;border-radius:8px;width:28px;height:28px">✕</button>
+      </div>
+      <div id="o-meta" style="font-size:12px;opacity:.8;margin:6px 0"></div>
+      <p id="o-msg" style="white-space:pre-wrap;line-height:1.5;margin:8px 0 0"></p>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
+    onerror="this.onerror=null;this.src='https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js'"></script>
+  <script>
+  (() => {
+    const toast = (m) => {
+      const t = document.getElementById('toast');
+      if (!t) return;
+      t.textContent = m; t.classList.add('show');
+      clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2500);
+    };
+
+    const normMmDd = (v) => {
+      const m = String(v || '').trim().match(/^(\d{1,2})-(\d{1,2})$/);
+      if (!m) return '05-15';
+      const mm = Math.min(12, Math.max(1, Number(m[1])));
+      const dd = Math.min(31, Math.max(1, Number(m[2])));
+      return `${String(mm).padStart(2,'0')}-${String(dd).padStart(2,'0')}`;
+    };
+
+    const readState = () => {
+      const m = (location.hash || '').match(/#s=([A-Za-z0-9\-_]+)/);
+      if (!m) return null;
+      try {
+        let b = m[1].replace(/-/g,'+').replace(/_/g,'/'); while (b.length%4) b+='=';
+        const bin = atob(b), arr = new Uint8Array(bin.length);
+        for (let i=0;i<bin.length;i++) arr[i]=bin.charCodeAt(i);
+        return JSON.parse(new TextDecoder().decode(arr));
+      } catch { return null; }
+    };
+
+    const writeState = (st) => {
+      const { owner, ...safeState } = st || {};
+      safeState.bday = normMmDd(safeState.bday);
+      safeState.cake = {
+        base: (safeState.cake && safeState.cake.base) || '#f3d5b5',
+        icing: (safeState.cake && safeState.cake.icing) || '#ffb5c2',
+        flame: (safeState.cake && safeState.cake.flame) || '#ffbe3b'
+      };
+      const bytes = new TextEncoder().encode(JSON.stringify(safeState));
+      let s=''; for (let i=0;i<bytes.length;i++) s+=String.fromCharCode(bytes[i]);
+      location.hash = '#s=' + btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+    };
+
+    const savedCake = (() => {
+      try { return JSON.parse(localStorage.getItem('bd_cake') || 'null'); } catch { return null; }
+    })();
+
+    let state = readState() || {
+      bday: normMmDd(localStorage.getItem('bd_date') || '05-15'),
+      cake: savedCake || { base:'#f3d5b5', icing:'#ffb5c2', flame:'#ffbe3b' },
+      gifts: [
+        { id:'g1', de:'Invitado', para:'Festejado', titulo:'Felicidades', mensaje:'Que este año venga lleno de salud y logros.', box:'#e05a47', rib:'#f2c14e', aura:'#7be0ff' }
+      ]
+    };
+    delete state.owner;
+    state.bday = normMmDd(state.bday);
+    state.cake = {
+      base: (state.cake && state.cake.base) || '#f3d5b5',
+      icing: (state.cake && state.cake.icing) || '#ffb5c2',
+      flame: (state.cake && state.cake.flame) || '#ffbe3b'
+    };
+
+    const nextBday = (mmdd) => {
+      const [mm, dd] = normMmDd(mmdd).split('-').map(Number);
+      const now = new Date();
+      let target = new Date(now.getFullYear(), mm - 1, dd, 0, 0, 0, 0);
+      const endOfTargetDay = new Date(target.getFullYear(), target.getMonth(), target.getDate() + 1);
+      if (now >= endOfTargetDay) {
+        target = new Date(now.getFullYear() + 1, mm - 1, dd, 0, 0, 0, 0);
+      }
+      return target;
+    };
+
+    const isUnlocked = () => {
+      const [mm, dd] = normMmDd(state.bday).split('-').map(Number);
+      const now = new Date();
+      const sameDayOrAfter = (now.getMonth() + 1 === mm && now.getDate() >= dd);
+      return sameDayOrAfter || now >= nextBday(state.bday);
+    };
+
+    const cdEl = document.getElementById('countdown');
+    const tickCd = () => {
+      if (!cdEl) return;
+      if (isUnlocked()) { cdEl.textContent = '¡Feliz cumpleaños! Regalos listos'; return; }
+      const diff = Math.max(0, nextBday(state.bday) - Date.now());
+      const s = Math.floor(diff/1000);
+      cdEl.textContent = `Regalos (${state.bday}) · ${Math.floor(s/86400)}d ${Math.floor((s%86400)/3600)}h ${Math.floor((s%3600)/60)}m ${s%60}s`;
+    };
+    tickCd(); setInterval(tickCd, 1000);
+
+    const canvas = document.getElementById('c3d');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x16223d);
+    const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 100);
+    camera.position.set(0, 3.6, 7.5);
+    camera.lookAt(0, 1, 0);
+
+    let renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:false });
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    } catch {
+      toast('No se pudo iniciar WebGL en este navegador');
+    }
+
+    scene.add(new THREE.AmbientLight(0xffffff, 0.95));
+    const dir = new THREE.DirectionalLight(0xfff1d0, 1.3);
+    dir.position.set(5, 9, 6);
+    scene.add(dir);
+
+    const floor = new THREE.Mesh(
+      new THREE.CylinderGeometry(7, 7.4, 0.4, 36),
+      new THREE.MeshStandardMaterial({ color:0x2b3d61, roughness:.8 })
+    );
+    floor.position.y = -0.2;
+    scene.add(floor);
+
+    const cakeGroup = new THREE.Group();
+    scene.add(cakeGroup);
+    let flames = [];
+
+    const rebuildCake = () => {
+      while (cakeGroup.children.length) cakeGroup.remove(cakeGroup.children[0]);
+      flames = [];
+      const baseMat = new THREE.MeshStandardMaterial({ color: state.cake.base || '#f3d5b5' });
+      const icingMat = new THREE.MeshStandardMaterial({ color: state.cake.icing || '#ffb5c2' });
+      const flameMat = new THREE.MeshBasicMaterial({ color: state.cake.flame || '#ffbe3b' });
+
+      const tier1 = new THREE.Mesh(new THREE.CylinderGeometry(1.4,1.5,0.8,28), baseMat);
+      tier1.position.y = 0.4;
+      const tier2 = new THREE.Mesh(new THREE.CylinderGeometry(1.0,1.05,0.65,28), icingMat);
+      tier2.position.y = 1.12;
+      cakeGroup.add(tier1, tier2);
+
+      for (let i=0;i<5;i++){
+        const a = (i/5)*Math.PI*2, x = Math.cos(a)*0.55, z = Math.sin(a)*0.55;
+        const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,0.45,10), new THREE.MeshStandardMaterial({color:0xfff7e6}));
+        candle.position.set(x, 1.65, z);
+        const fl = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8), flameMat);
+        fl.position.set(x, 1.95, z);
+        cakeGroup.add(candle, fl);
+        flames.push(fl);
+      }
+    };
+    rebuildCake();
+
+    const balloons = [];
+    const bCols = [0xff595e,0xffca3a,0x8ac926,0x1982c4,0x6a4c93];
+    for (let i=0;i<10;i++){
+      const g = new THREE.Mesh(new THREE.SphereGeometry(0.32,14,14), new THREE.MeshStandardMaterial({color:bCols[i%bCols.length],roughness:.3}));
+      g.scale.set(1,1.22,1);
+      const a = (i/10)*Math.PI*2;
+      g.position.set(Math.cos(a)*3.8, 2.2+(i%3)*0.45, Math.sin(a)*3.2);
+      g.userData.baseY = g.position.y; g.userData.phase = i;
+      scene.add(g); balloons.push(g);
+    }
+
+    const giftGroup = new THREE.Group(); scene.add(giftGroup);
+    let giftMeshes = [];
+    const rebuildGifts = () => {
+      giftMeshes.forEach(m => giftGroup.remove(m)); giftMeshes = [];
+      (state.gifts || []).forEach((g, idx) => {
+        const box = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.75,0.65,0.75), new THREE.MeshStandardMaterial({color:g.box||'#e05a47'}));
+        body.position.y = 0.32;
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.8,0.14,0.8), new THREE.MeshStandardMaterial({color:g.rib||'#f2c14e'}));
+        rib.position.y = 0.36;
+        box.add(body, rib);
+        const angle = (idx / Math.max(1, state.gifts.length)) * Math.PI * 2;
+        box.position.set(Math.cos(angle)*2.7, 0, Math.sin(angle)*2.4);
+        box.userData.gift = g;
+        giftGroup.add(box); giftMeshes.push(box);
+      });
+    };
+    rebuildGifts();
+
+    // Modal 1: Crear pastel + fecha
+    const mCake = document.getElementById('m-cake');
+    document.getElementById('btn-create').onclick = () => {
+      document.getElementById('in-bday').value = state.bday || '05-15';
+      document.getElementById('c-base').value = state.cake.base || '#f3d5b5';
+      document.getElementById('c-icing').value = state.cake.icing || '#ffb5c2';
+      document.getElementById('c-flame').value = state.cake.flame || '#ffbe3b';
+      mCake.classList.add('show');
+    };
+    document.getElementById('x-cake').onclick = () => mCake.classList.remove('show');
+    document.getElementById('save-cake').onclick = () => {
+      state.bday = normMmDd(document.getElementById('in-bday').value);
+      state.cake = {
+        base: document.getElementById('c-base').value,
+        icing: document.getElementById('c-icing').value,
+        flame: document.getElementById('c-flame').value
+      };
+      localStorage.setItem('bd_date', state.bday);
+      localStorage.setItem('bd_cake', JSON.stringify(state.cake));
+      writeState(state);
+      rebuildCake();
+      tickCd();
+      mCake.classList.remove('show');
+      toast(`Pastel y fecha (${state.bday}) listos`);
+    };
+
+    document.getElementById('new-party').onclick = () => {
+      localStorage.removeItem('bd_owner');
+      state = {
+        bday: '05-15',
+        cake: { base:'#f3d5b5', icing:'#ffb5c2', flame:'#ffbe3b' },
+        gifts: []
+      };
+      writeState(state);
+      rebuildCake();
+      rebuildGifts();
+      tickCd();
+      toast('Fiesta reiniciada');
+    };
+
+    // Modal 2: Dejar regalo (independiente)
+    const mGift = document.getElementById('m-gift');
+    document.getElementById('btn-gift').onclick = () => {
+      document.getElementById('g-from').value = '';
+      document.getElementById('g-to').value = '';
+      mGift.classList.add('show');
+    };
+    document.getElementById('x-gift').onclick = () => mGift.classList.remove('show');
+        document.getElementById('save-gift').onclick = () => {
+      state.gifts.push({
+        id:'g'+Date.now(),
+        de:(document.getElementById('g-from').value||'Anónimo').trim(),
+        para:(document.getElementById('g-to').value||'Festejado').trim(),
+        titulo:(document.getElementById('g-title').value||'Regalo').trim(),
+        mensaje:(document.getElementById('g-msg').value||'¡Felicidades!').trim(),
+        box:document.getElementById('g-box').value,
+        rib:document.getElementById('g-rib').value,
+        aura:document.getElementById('g-aura').value
+      });
+      writeState(state); rebuildGifts(); mGift.classList.remove('show'); toast('Regalo agregado');
+    };
+
+    document.getElementById('btn-link').onclick = async () => {
+      writeState(state);
+      try { await navigator.clipboard.writeText(location.href); toast('Enlace copiado'); }
+      catch { toast('Copia el enlace de la barra'); }
+    };
+
+    let blown = false;
+    document.getElementById('btn-blow').onclick = () => {
+      blown = !blown;
+      flames.forEach(f => f.visible = !blown);
+      document.getElementById('btn-blow').textContent = blown ? 'Encender velas' : 'Soplar velas';
+      toast(blown ? '¡Pide un deseo!' : 'Velas encendidas');
+    };
+
+    let autoRot = true, camTarget = new THREE.Vector3(0,3.6,7.5);
+    document.getElementById('btn-auto').onclick = (e) => {
+      autoRot = !autoRot; e.target.textContent = `Auto: ${autoRot?'ON':'OFF'}`;
+    };
+    document.querySelectorAll('.dock button').forEach(b => b.onclick = () => {
+      document.querySelectorAll('.dock button').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+      if (b.dataset.cam==='cake') camTarget.set(0,3.2,5.6);
+      if (b.dataset.cam==='gifts') camTarget.set(0,4.8,8.8);
+      if (b.dataset.cam==='party') camTarget.set(5.8,3.6,6.2);
+    });
+
+    const mOpen = document.getElementById('m-open');
+    document.getElementById('x-open').onclick = () => mOpen.classList.remove('show');
+    const ray = new THREE.Raycaster(), ptr = new THREE.Vector2();
+    canvas.addEventListener('pointerdown', (e) => {
+      const r = canvas.getBoundingClientRect();
+      ptr.x = ((e.clientX-r.left)/r.width)*2-1; ptr.y = -((e.clientY-r.top)/r.height)*2+1;
+      ray.setFromCamera(ptr, camera);
+      const hit = ray.intersectObjects(giftMeshes, true)[0];
+      if (!hit) return;
+      let obj = hit.object; while (obj && !obj.userData.gift) obj = obj.parent;
+      if (!obj) return;
+      if (!isUnlocked()) { toast(`Regalos cerrados hasta el ${state.bday}`); return; }
+      const g = obj.userData.gift;
+      document.getElementById('o-title').textContent = g.titulo;
+      document.getElementById('o-meta').textContent = `De ${g.de} para ${g.para}`;
+      document.getElementById('o-msg').textContent = g.mensaje;
+      mOpen.classList.add('show');
+    });
+
+    let rotAngle = 0;
+    const anim = () => {
+      requestAnimationFrame(anim);
+      const t = performance.now()*0.002;
+      if (autoRot) rotAngle += 0.004;
+      const desired = camTarget.clone().applyAxisAngle(new THREE.Vector3(0,1,0), rotAngle);
+      camera.position.lerp(desired, 0.06);
+      camera.lookAt(0,1,0);
+      balloons.forEach(b => { b.position.y = b.userData.baseY + Math.sin(t + b.userData.phase)*0.22; });
+      flames.forEach((f,i) => { const s = 1 + Math.sin(t*5+i)*0.18; f.scale.set(s,s*1.2,s); });
+      if (renderer) renderer.render(scene, camera);
+    };
+    anim();
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+      if (renderer) renderer.setSize(innerWidth, innerHeight);
+    });
+  })();
+  </script>
+</body>
+</html>
+
