@@ -1440,4 +1440,115 @@
   </script>
 </body>
 </html>
+<style id="patch-end-ui">
+  .topbar{position:fixed!important;top:8px!important;left:8px!important;right:8px!important;display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;justify-content:center!important;gap:6px!important;z-index:45!important;pointer-events:none!important}
+  .topbar>div{display:flex!important;flex-wrap:wrap!important;justify-content:center!important;gap:6px!important;pointer-events:auto!important}
+  .pill{padding:6px 10px!important;font-size:11.5px!important;white-space:nowrap!important}
+  #countdown{bottom:62px!important;max-width:92vw!important;font-size:11px!important;z-index:40!important}
+  .modal.show{z-index:80!important}
+</style>
+<script id="patch-end-js">
+(() => {
+  const byId = (id) => document.getElementById(id);
+  const toast = (msg) => {
+    const t = byId('toast');
+    if (!t) return;
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._pt);
+    toast._pt = setTimeout(() => t.classList.remove('show'), 2200);
+  };
+
+  // Deduplica barras o contadores si el navegador/editor dejó alguno extra
+  document.querySelectorAll('.topbar').forEach((el, i) => { if (i > 0) el.remove(); });
+  document.querySelectorAll('#countdown').forEach((el, i) => { if (i > 0) el.remove(); });
+
+  // Limpia owner de localStorage y del hash actual sin romper #s=
+  try { localStorage.removeItem('bd_owner'); localStorage.removeItem('nr_owner_name'); } catch {}
+  const m = (location.hash || '').match(/#s=([A-Za-z0-9\-_]+)/);
+  let state = { bday: '05-15', cake: { flavor:'vanilla', deco:'sprinkles', base:'#f3d5b5', icing:'#fff1dc', flame:'#ffbe3b' }, gifts: [] };
+  if (m) {
+    try {
+      let b = m[1].replace(/-/g,'+').replace(/_/g,'/'); while (b.length % 4) b += '=';
+      const bin = atob(b), arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const parsed = JSON.parse(new TextDecoder().decode(arr)) || {};
+      delete parsed.owner;
+      state = { ...state, ...parsed, cake: { ...state.cake, ...(parsed.cake || {}) } };
+    } catch {}
+  }
+
+  const normMmDd = (v) => {
+    const r = String(v || '').trim().match(/^(\d{1,2})-(\d{1,2})$/);
+    if (!r) return '05-15';
+    return `${String(Math.min(12, Math.max(1, +r[1]))).padStart(2,'0')}-${String(Math.min(31, Math.max(1, +r[2]))).padStart(2,'0')}`;
+  };
+
+  const saveSafeHash = () => {
+    const { owner, ...safe } = state;
+    safe.bday = normMmDd(safe.bday);
+    const bytes = new TextEncoder().encode(JSON.stringify(safe));
+    let s = ''; for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    history.replaceState(null, '', '#s=' + btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''));
+  };
+
+  const showModal = (id) => { const el = byId(id); if (el) el.classList.add('show'); };
+  const hideModal = (id) => { const el = byId(id); if (el) el.classList.remove('show'); };
+
+  // Re-enlaza botones principales por si un error previo cortó el script
+  if (byId('btn-create')) byId('btn-create').onclick = () => {
+    if (byId('in-bday')) byId('in-bday').value = normMmDd(state.bday);
+    showModal('m-cake');
+  };
+  if (byId('x-cake')) byId('x-cake').onclick = () => hideModal('m-cake');
+
+  if (byId('btn-gift')) byId('btn-gift').onclick = () => {
+    if (byId('g-from')) byId('g-from').value = '';
+    if (byId('g-to')) byId('g-to').value = '';
+    showModal('m-gift');
+  };
+  if (byId('x-gift')) byId('x-gift').onclick = () => hideModal('m-gift');
+  if (byId('x-open')) byId('x-open').onclick = () => hideModal('m-open');
+
+  if (byId('save-cake')) byId('save-cake').onclick = () => {
+    state.bday = normMmDd(byId('in-bday')?.value || state.bday);
+    state.cake = {
+      flavor: byId('c-flavor')?.value || state.cake.flavor,
+      deco: byId('c-deco')?.value || state.cake.deco,
+      base: byId('c-base')?.value || state.cake.base,
+      icing: byId('c-icing')?.value || state.cake.icing,
+      flame: byId('c-flame')?.value || state.cake.flame
+    };
+    try { localStorage.setItem('bd_date', state.bday); localStorage.setItem('bd_cake', JSON.stringify(state.cake)); } catch {}
+    saveSafeHash();
+    hideModal('m-cake');
+    toast(`Guardado (${state.bday}) · recarga si no cambia el 3D`);
+  };
+
+  if (byId('btn-link')) byId('btn-link').onclick = async () => {
+    saveSafeHash();
+    try { await navigator.clipboard.writeText(location.href); toast('Enlace copiado'); }
+    catch { toast('Copia el enlace de la barra'); }
+  };
+
+  // Actualiza reloj con la fecha elegida
+  const updCd = () => {
+    const cd = byId('countdown');
+    if (!cd) return;
+    const [mm, dd] = normMmDd(state.bday).split('-').map(Number);
+    const now = new Date();
+    let target = new Date(now.getFullYear(), mm - 1, dd, 0, 0, 0, 0);
+    if (now >= new Date(target.getFullYear(), target.getMonth(), target.getDate() + 1)) {
+      target = new Date(now.getFullYear() + 1, mm - 1, dd, 0, 0, 0, 0);
+    }
+    const diff = Math.max(0, target - now);
+    const s = Math.floor(diff / 1000);
+    cd.textContent = (now.getMonth()+1 === mm && now.getDate() >= dd)
+      ? '¡Feliz cumpleaños! Regalos listos'
+      : `${state.bday} · ${Math.floor(s/86400)}d ${Math.floor((s%86400)/3600)}h ${Math.floor((s%3600)/60)}m ${s%60}s`;
+  };
+  updCd();
+  setInterval(updCd, 1000);
+})();
+</script>
 
