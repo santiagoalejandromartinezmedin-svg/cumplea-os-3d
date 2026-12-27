@@ -351,3 +351,155 @@
   </script>
 </body>
 </html>
+<script id="patch-gift-crypto">
+(() => {
+  const byId = (id) => document.getElementById(id);
+  const te = new TextEncoder(), td = new TextDecoder();
+  const b64u = (u8) => btoa(String.fromCharCode(...u8)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const fromB64u = (s) => {
+    let b = s.replace(/-/g,'+').replace(/_/g,'/'); while (b.length % 4) b += '=';
+    return Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+  };
+
+  const deriveKey = async (pass, salt) => {
+    const base = await crypto.subtle.importKey('raw', te.encode(pass), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey(
+      { name:'PBKDF2', salt, iterations:100000, hash:'SHA-256' },
+      base, { name:'AES-GCM', length:256 }, false, ['encrypt','decrypt']
+    );
+  };
+  const encGift = async (obj, pass) => {
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveKey(pass, salt);
+    const buf = await crypto.subtle.encrypt({ name:'AES-GCM', iv }, key, te.encode(JSON.stringify(obj)));
+    return `${b64u(salt)}.${b64u(iv)}.${b64u(new Uint8Array(buf))}`;
+  };
+  const decGift = async (token, pass) => {
+    const [s, i, d] = String(token || '').split('.');
+    if (!s || !i || !d) return null;
+    const key = await deriveKey(pass, fromB64u(s));
+    const buf = await crypto.subtle.decrypt({ name:'AES-GCM', iv:fromB64u(i) }, key, fromB64u(d));
+    return JSON.parse(td.decode(buf));
+  };
+
+  // Clave temporal solo en memoria (no se guarda en #s= ni en localStorage)
+  let lockKey = '';
+  const askPass = (msg, def = '') => {
+    const v = prompt(msg, def);
+    return v ? v.trim() : '';
+  };
+
+  const readHash = () => {
+    const m = (location.hash || '').match(/#s=([A-Za-z0-9\-_]+)/);
+    if (!m) return null;
+    try {
+      const p = JSON.parse(td.decode(fromB64u(m[1])));
+      if (p && typeof p === 'object') delete p.owner;
+      return p;
+    } catch { return null; }
+  };
+  const writeHash = (st) => {
+    const { owner, ...safe } = st || {};
+    const enc = '#s=' + b64u(te.encode(JSON.stringify(safe)));
+    try { history.replaceState(null, '', enc); } catch { location.hash = enc; }
+  };
+
+  // Campo de clave dentro del modal de pastel (si aún no existe)
+  const cakeCard = byId('m-cake')?.querySelector('.card');
+  if (cakeCard && !byId('c-lock-key')) {
+    const lbl = document.createElement('label');
+    lbl.style.cssText = 'display:block;font-size:12px;margin-top:8px';
+    lbl.innerHTML = 'Clave del dueño para regalos nuevos<input id="c-lock-key" type="password" placeholder="Opcional si ya la pusiste">';
+    const saveBtn = byId('save-cake');
+    if (saveBtn) cakeCard.insertBefore(lbl, saveBtn);
+  }
+
+  // Guarda la clave cuando se crea/guarda el pastel
+  const saveCake = byId('save-cake');
+  if (saveCake && !saveCake._cryptoBound) {
+    saveCake._cryptoBound = true;
+    saveCake.addEventListener('click', () => {
+      const k = (byId('c-lock-key')?.value || '').trim();
+      if (k) lockKey = k;
+    }, true);
+  }
+
+  // Cifra el regalo recién agregado y lo deja como cipher en #s=
+  const saveGift = byId('save-gift');
+  if (saveGift && !saveGift._cryptoBound) {
+    saveGift._cryptoBound = true;
+    saveGift.addEventListener('click', async (ev) => {
+      if (!window.crypto?.subtle) return;
+      let k = lockKey || (byId('c-lock-key')?.value || '').trim();
+      if (!k) k = askPass('Pon la clave del dueño para cifrar este regalo (si cancelas, queda normal):');
+      if (!k) return;
+      lockKey = k;
+
+      ev.stopImmediatePropagation();
+      const payload = {
+        de: (byId('g-from')?.value || 'Anónimo').trim(),
+        para: (byId('g-to')?.value || 'Festejado').trim(),
+        titulo: (byId('g-title')?.value || 'Regalo').trim(),
+        mensaje: (byId('g-msg')?.value || '¡Felicidades!').trim()
+      };
+      const cipher = await encGift(payload, k);
+      const st = readHash() || { bday:'05-15', cake:{}, gifts:[] };
+      st.gifts = Array.isArray(st.gifts) ? st.gifts : [];
+      // Reemplaza el último regalo plano si el handler base ya lo empujó, o agrega uno cifrado
+      const entry = {
+        id: 'g' + Date.now(),
+        locked: true,
+        cipher,
+        box: byId('g-box')?.value || '#e05a47',
+        rib: byId('g-rib')?.value || '#f2c14e',
+        aura: byId('g-aura')?.value || '#7be0ff'
+      };
+      const last = st.gifts[st.gifts.length - 1];
+      if (last && !last.cipher && last.titulo === payload.titulo && last.mensaje === payload.mensaje) {
+        st.gifts[st.gifts.length - 1] = entry;
+      } else {
+        st.gifts.push(entry);
+      }
+      writeHash(st);
+      byId('m-gift')?.classList.remove('show');
+      const toast = byId('toast');
+      if (toast) { toast.textContent = 'Regalo cifrado en el enlace'; toast.classList.add('show'); setTimeout(() => toast.classList.remove('show'), 2200); }
+    }, true);
+  }
+
+  // Intercepta la apertura de regalos cifrados para pedir la clave
+  const openModal = byId('m-open');
+  if (openModal && !openModal._cryptoObs) {
+    openModal._cryptoObs = true;
+    const obs = new MutationObserver(async () => {
+      if (!openModal.classList.contains('show')) return;
+      const st = readHash();
+      const titleEl = byId('o-title');
+      const msgEl = byId('o-msg');
+      const metaEl = byId('o-meta');
+      if (!st || !Array.isArray(st.gifts) || !titleEl || !msgEl) return;
+
+      const match = st.gifts.find((g) => g && g.locked && g.cipher && (msgEl.textContent === g.cipher || titleEl.textContent === 'Regalo cifrado'));
+      if (!match) return;
+
+      let k = lockKey || askPass('Ingresa la clave del dueño para leer este regalo:');
+      if (!k) { openModal.classList.remove('show'); return; }
+
+      try {
+        const plain = await decGift(match.cipher, k);
+        lockKey = k;
+        titleEl.textContent = plain.titulo || 'Regalo';
+        if (metaEl) metaEl.textContent = `De ${plain.de || 'Anónimo'} para ${plain.para || 'Festejado'}`;
+        msgEl.textContent = plain.mensaje || '';
+      } catch {
+        lockKey = '';
+        titleEl.textContent = 'Clave incorrecta';
+        if (metaEl) metaEl.textContent = '';
+        msgEl.textContent = 'No se pudo descifrar este regalo.';
+      }
+    });
+    obs.observe(openModal, { attributes:true, attributeFilter:['class'] });
+  }
+})();
+</script>
