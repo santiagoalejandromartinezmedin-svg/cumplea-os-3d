@@ -1438,8 +1438,6 @@
     });
   })();
   </script>
-</body>
-</html>
 <style id="patch-end-ui">
   .topbar{position:fixed!important;top:8px!important;left:8px!important;right:8px!important;display:flex!important;flex-direction:row!important;flex-wrap:wrap!important;justify-content:center!important;gap:6px!important;z-index:45!important;pointer-events:none!important}
   .topbar>div{display:flex!important;flex-wrap:wrap!important;justify-content:center!important;gap:6px!important;pointer-events:auto!important}
@@ -1549,6 +1547,22 @@
   };
   updCd();
   setInterval(updCd, 1000);
+})();
+</script>
+<script>
+(() => {
+  const orig = window.THREE && THREE.WebGLRenderer;
+  if (!orig || orig.__guarded) return;
+  let activeRenderer = null;
+  function GuardedRenderer(opts = {}) {
+    if (activeRenderer) return activeRenderer;
+    const merged = { preserveDrawingBuffer: true, powerPreference: 'default', ...opts };
+    activeRenderer = new orig(merged);
+    return activeRenderer;
+  }
+  GuardedRenderer.prototype = orig.prototype;
+  GuardedRenderer.__guarded = true;
+  THREE.WebGLRenderer = GuardedRenderer;
 })();
 </script>
 
