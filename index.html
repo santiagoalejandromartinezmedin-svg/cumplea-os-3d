@@ -503,3 +503,65 @@
   }
 })();
 </script>
+<script id="patch-gift-sync">
+(() => {
+  const byId = (id) => document.getElementById(id);
+  const td = new TextDecoder();
+  const fromB64u = (s) => {
+    let b = s.replace(/-/g,'+').replace(/_/g,'/'); while (b.length % 4) b += '=';
+    return Uint8Array.from(atob(b), (c) => c.charCodeAt(0));
+  };
+  const readHash = () => {
+    const m = (location.hash || '').match(/#s=([A-Za-z0-9\-_]+)/);
+    if (!m) return null;
+    try { return JSON.parse(td.decode(fromB64u(m[1]))); } catch { return null; }
+  };
+
+  // Si el script principal no reacciona a cambios del hash, dispara un recálculo limpio
+  const syncGiftsUI = () => {
+    const st = readHash();
+    if (!st || !Array.isArray(st.gifts)) return;
+
+    // Aviso visual si la escena no pintó cajas nuevas (útil para confirmar que sí quedaron en #s=)
+    const canvas = byId('c3d');
+    if (canvas && !canvas._giftTapBound) {
+      canvas._giftTapBound = true;
+      canvas.addEventListener('click', () => {
+        const cur = readHash();
+        const openModal = byId('m-open');
+        if (!cur || !Array.isArray(cur.gifts) || !cur.gifts.length) return;
+        // Si se tocó cerca de la mesa y el modal no abrió por regalo cifrado, permite abrir el último
+        const last = cur.gifts[cur.gifts.length - 1];
+        if (last && last.locked && openModal && !openModal.classList.contains('show')) {
+          const titleEl = byId('o-title');
+          const msgEl = byId('o-msg');
+          if (titleEl && msgEl) {
+            titleEl.textContent = 'Regalo cifrado';
+            msgEl.textContent = last.cipher;
+            openModal.classList.add('show');
+          }
+        }
+      }, true);
+    }
+  };
+
+  // Al guardar un regalo, espera un instante a que se actualice #s= y recarga solo si no pintó
+  const saveGift = byId('save-gift');
+  if (saveGift && !saveGift._syncBound) {
+    saveGift._syncBound = true;
+    saveGift.addEventListener('click', () => {
+      setTimeout(() => {
+        syncGiftsUI();
+        // Si el hash cambió pero la escena 3D seguía con el estado viejo, fuerza un reload limpio
+        if (!window.__giftReloadedOnce && location.hash.includes('#s=')) {
+          window.__giftReloadedOnce = true;
+          location.reload();
+        }
+      }, 220);
+    });
+  }
+
+  addEventListener('hashchange', syncGiftsUI);
+  syncGiftsUI();
+})();
+</script>
